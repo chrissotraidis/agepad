@@ -234,6 +234,13 @@ def main():
             print('FAIL survey: ' + str(probe_app) + ' is missing; run the loader-probe stage')
             return 1
         run(['xcrun', 'simctl', 'install', device, probe_app], log=log)
+        # A result left in the probe's container by an earlier bootstrap (another game
+        # version) must not stand in for this run's survey.
+        container = data_container(device, SURVEY_BUNDLE)
+        stale = container / 'Documents/before-engine-load.json' if container else None
+        if stale and stale.is_file():
+            stale.unlink()
+        launched = time.time()
         run(['xcrun', 'simctl', 'launch', '--terminate-running-process', device,
              SURVEY_BUNDLE], log=log)
         result = None
@@ -242,7 +249,7 @@ def main():
         while time.time() < deadline:
             container = data_container(device, SURVEY_BUNDLE)
             candidate = container / 'Documents/before-engine-load.json' if container else None
-            if candidate and candidate.is_file():
+            if candidate and candidate.is_file() and candidate.stat().st_mtime >= launched - 1:
                 seen = True
                 try:
                     loaded = json.loads(candidate.read_text())

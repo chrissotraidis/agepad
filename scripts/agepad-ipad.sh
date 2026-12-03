@@ -19,6 +19,9 @@ BUNDLE=${AGEPAD_BUNDLE_ID:-local.agepad.device-de-probe}
 STEAM_APP="$HOME/Library/Application Support/Steam/steamapps/common/AoE2DE"
 CANDIDATE=${AGEPAD_CANDIDATE:-generated/de-candidate-20260924-responder}
 IPC=${AGEPAD_IPC:-}
+# Steam for Mac's Contents folder the app's Steam engine is converted from: this Mac's Steam,
+# or AGEPAD_STEAM_MAC, for example a folder whose MacOS holds scripts/fetch-steam-mac.py's pinned files.
+STEAM_MAC=${AGEPAD_STEAM_MAC:-"$HOME/Library/Application Support/Steam/Steam.AppBundle/Steam/Contents"}
 STATE="$HOME/Library/Application Support/AgePad"
 HELPER_PORT=61343
 AGENT="$HOME/Library/LaunchAgents/local.agepad.helper.plist"
@@ -180,7 +183,7 @@ EOF
 }
 build() {
 steam_client() { # Valve's Steam engine for the app: the Mac's current Steam, converted once per Steam version
-  local PACKAGED=$CANDIDATE/package/game-client MAC="$HOME/Library/Application Support/Steam/Steam.AppBundle/Steam/Contents"
+  local PACKAGED=$CANDIDATE/package/game-client MAC=$STEAM_MAC
   [[ -f "$MAC/MacOS/steamclient.dylib" ]] || { print -u2 "Steam for Mac not found; using the Steam engine from the build package."; print $PACKAGED; return; }
   local SLICE=$(mktemp); lipo "$MAC/MacOS/steamclient.dylib" -thin arm64 -output $SLICE 2>/dev/null || cp "$MAC/MacOS/steamclient.dylib" $SLICE
   local NOW=$(shasum -a 256 $SLICE | cut -c1-12); rm -f $SLICE
@@ -214,7 +217,7 @@ steam_client() { # Valve's Steam engine for the app: the Mac's current Steam, co
   python3 scripts/build-de-device-runtime.py --package $CANDIDATE/package --steam-client $CLIENT $OUT/runtime || return 1
   if [[ -z $IPC ]]; then # Steam's IPC helper: from the Mac's current Steam, in step with the engine
     local IPCSRC=$CANDIDATE/package/ipc-helper-relay/ipcserver.arm64
-    local MACIPC="$HOME/Library/Application Support/Steam/Steam.AppBundle/Steam/Contents/MacOS/ipcserver"
+    local MACIPC=$STEAM_MAC/MacOS/ipcserver
     mkdir -p $OUT
     [[ -f $MACIPC ]] && { lipo "$MACIPC" -thin arm64 -output $OUT/ipcserver.arm64 2>/dev/null || cp "$MACIPC" $OUT/ipcserver.arm64; IPCSRC=$OUT/ipcserver.arm64; }
     python3 scripts/build-de-device-ipc-probe.py --source $IPCSRC --output $OUT/ipc > $OUT/ipc.log 2>&1 || { tail -5 $OUT/ipc.log; return 1; }
@@ -271,12 +274,17 @@ kit() {
   local APP=$(ls -dt generated/ipad-build-2*/AgePadDeviceProbe.app 2>/dev/null | head -1)
   [[ -n $APP ]] || { print "Build first: scripts/agepad-ipad.sh build"; return 1; }
   mkdir -p generated/kit
-  python3 scripts/agepad-kit.py recipe $APP generated/kit/recipe.json || return 1
+  # Build with AGEPAD_STEAM_MAC pointing at the pinned files first, so the app's Steam is the
+  # version players download (see docs/RELEASE-READINESS.md).
+  python3 scripts/fetch-steam-mac.py generated/steam-mac-pinned || return 1
+  python3 scripts/agepad-kit.py recipe $APP generated/kit/recipe.json --steam generated/steam-mac-pinned || return 1
   python3 scripts/agepad-kit.py base $APP generated/kit/recipe.json generated/kit/AgePad-base.ipa && python3 scripts/audit-agepad-base.py generated/kit/AgePad-base.ipa
 }
 inject() {
   [[ -f ${1:-} ]] || { print "Usage: scripts/agepad-ipad.sh inject AgePad-base.ipa"; return 1; }
-  python3 scripts/agepad-kit.py inject $1 generated/AgePad-mine.ipa
+  # The base app records Valve's pinned Steam for Mac libraries, not this Mac's Steam.
+  python3 scripts/fetch-steam-mac.py generated/steam-mac-pinned || return 1
+  python3 scripts/agepad-kit.py inject $1 generated/AgePad-mine.ipa --steam generated/steam-mac-pinned
 }
 case ${1:-check} in check) check;; setup) setup;; build) build;; sync) shift; sync "$@";; ipa) ipa;; kit) kit;; inject) shift; inject "$@";; pair) pair;; serve) serve;; install-helper) install_helper;;
   play) shift; play "$@";; logs) logs;; *) sed -n 2,12p $0; exit 2;; esac
