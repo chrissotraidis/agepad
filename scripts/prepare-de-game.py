@@ -25,8 +25,8 @@ DEVICE = de_device.device_udid()
 BUNDLE = 'local.agepad.de-loader-probe'
 STEAM_DEFAULT = Path.home() / 'Library/Application Support/Steam/steamapps/common/AoE2DE'
 SUPPORTED = {
-    'bundle_version': '488492.107976',
-    'executable_sha256': 'b40e57e9d77877a59c76f73b515635dfc2d9d39db7d1026d185b06da9f6dfa2b',
+    'bundle_version': '493785.110040',
+    'executable_sha256': 'e63b9b0948f44d9da9fbced9789bd20c83114733f1895bac0254dc08e1037fab',
     'steam_api_sha256': '7d4991c162d283fef829c287217767326649f02fdcb57e4366e441255ea87d91',
     'data_dirs': ['resources', 'widgetui', 'wwise', 'modes'],
 }

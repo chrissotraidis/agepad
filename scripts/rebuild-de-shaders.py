@@ -26,7 +26,7 @@ dump=subprocess.run(['xcrun','metal-objdump','--disassemble','--metallib',str(so
 parts=re.split(r'^0x[0-9a-f]+ -- [^\n]+:\n',dump,flags=re.M)[1:]
 if not parts:
     raise SystemExit('No Metal IR modules extracted')
-target='air64-apple-ios16.0.0'+('-simulator' if a.sdk=='iphonesimulator' else '')
+target='air64-apple-ios17.0.0'+('-simulator' if a.sdk=='iphonesimulator' else '')
 records=[]
 air=[]
 for i,part in enumerate(parts):

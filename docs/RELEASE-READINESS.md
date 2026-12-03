@@ -41,6 +41,9 @@ Licence: MIT, chosen 27 September ([LICENSE](../LICENSE)).
 After the touch review, with the iPad still connected:
 
 ```sh
+python3 scripts/fetch-steam-mac.py generated/steam-mac-pinned          # the Steam for Mac files players get
+mkdir -p generated/steam-mac-pinned-contents && cp -c -R generated/steam-mac-pinned generated/steam-mac-pinned-contents/MacOS
+AGEPAD_STEAM_MAC=$PWD/generated/steam-mac-pinned-contents scripts/agepad-ipad.sh build   # build against them, not this Mac's Steam
 scripts/agepad-ipad.sh kit      # generated/kit/AgePad-base.ipa; must end "0 contain game or Steam content"
 V=$(python3 -c "import json;print(json.load(open('version.json'))['version'])")   # 0.1.0
 R=generated/release-v$V; mkdir -p $R

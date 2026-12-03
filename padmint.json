@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "agepad",
   "name": "AgePad",
-  "game": "Age of Empires II: Definitive Edition (Mac edition from Steam, game build 25464371)",
+  "game": "Age of Empires II: Definitive Edition (Mac edition from Steam, game build 26272505)",
   "kind": "emulator-shell",
   "status": "experimental",
   "inputs": [
