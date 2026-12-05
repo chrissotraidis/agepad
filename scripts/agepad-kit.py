@@ -311,9 +311,32 @@ def inject(base_ipa, out, game, steam, steamapps=STEAMAPPS):
         if wrong:
             sys.exit('These files are a different version than this AgePad was made for: %s. '
                      'Get the AgePad release for your game and Steam versions.' % file_summary(wrong))
+        write_game_data_inventory(app, game.parent.parent / 'AgeOfEmpires2Data')
         zip_app(app, out)
     print('Your AgePad: %s (%.0f MB). Sign and install it with a sideloading tool; keep it to yourself.'
           % (out, out.stat().st_size / 1e6))
+
+
+def write_game_data_inventory(app, data):
+    """The file count and size the app expects once the game data is copied to the iPad
+    (LoaderProbe.m's DEGameDataComplete), measured from this player's own Steam folder: it
+    differs with the DLC they own. Counted as the app counts: regular files, hidden files and
+    folders skipped, without Steam's update_hosts_cached.vdf. Without the folder, the app
+    only checks that something was copied."""
+    inventory = app / 'GameDataInventory.json'
+    if not data.is_dir():
+        inventory.unlink(missing_ok=True)
+        return
+    count = size = 0
+    for folder, dirs, names in os.walk(data):
+        dirs[:] = [d for d in dirs if not d.startswith('.')]
+        for name in names:
+            path = Path(folder) / name
+            if name.startswith('.') or name == 'update_hosts_cached.vdf' or path.is_symlink() or not path.is_file():
+                continue
+            count += 1
+            size += path.stat().st_size
+    inventory.write_text(json.dumps({'files': count, 'bytes': size}) + '\n')
 
 
 def main():
