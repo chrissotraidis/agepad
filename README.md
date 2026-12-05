@@ -52,8 +52,8 @@ inside the app. See [how it works](docs/HOW-IT-WORKS.md).
 
 ## Get AgePad
 
-The [AgePad 0.1.2 preview](https://github.com/chrissotraidis/agepad/releases/latest)
-app, `AgePad-v0.1.2-ios-unsigned.ipa`, is about 1 MB because it holds only
+The [AgePad 0.1.3 preview](https://github.com/chrissotraidis/agepad/releases/latest)
+app, `AgePad-v0.1.3-ios-unsigned.ipa`, is about 1 MB because it holds only
 AgePad's own code. Your Mac adds your own game files to it in a few seconds,
 along with Steam for Mac's libraries downloaded from Valve, and you install the
 result with your usual sideloading tool.
@@ -66,7 +66,7 @@ Apple Developer account is recommended for full matches
 [PadMint's Windows list](https://github.com/chrissotraidis/padmint/blob/main/docs/WINDOWS.md),
 which records the Windows route being explored.
 
-**Version check:** AgePad 0.1.2 needs the exact game version its base app was made
+**Version check:** AgePad 0.1.3 needs the exact game version its base app was made
 for (game version 493785.110040, Steam build 26272505, from 29 November 2026). Steam
 for Mac's own libraries no longer need to match: the build downloads the pinned ones
 from Valve. If Steam updates the game again and you get a version mismatch, stop
@@ -83,8 +83,8 @@ AgePad is in PadMint 0.2.7 and newer.
 
 ### Directly, with the inject command
 
-1. Download this repository and `AgePad-v0.1.2-ios-unsigned.ipa` from the release. The next step uses Python 3. If your Mac doesn't have it yet, macOS offers to install it (Command Line Tools) the first time.
-2. Run `scripts/agepad-ipad.sh inject ~/Downloads/AgePad-v0.1.2-ios-unsigned.ipa`. It downloads the pinned Steam for Mac libraries from Valve, checks your game version and writes `generated/AgePad-mine.ipa`.
+1. Download this repository and `AgePad-v0.1.3-ios-unsigned.ipa` from the release. The next step uses Python 3. If your Mac doesn't have it yet, macOS offers to install it (Command Line Tools) the first time.
+2. Run `scripts/agepad-ipad.sh inject ~/Downloads/AgePad-v0.1.3-ios-unsigned.ipa`. It downloads the pinned Steam for Mac libraries from Valve, checks your game version and writes `generated/AgePad-mine.ipa`.
 
 ### Then: install and copy the game data
 
@@ -104,7 +104,7 @@ To build AgePad yourself from this repository instead, follow the
 
 ## Current status
 
-AgePad 0.1.2 is a developer preview, tested on one iPad (iPad Pro 12.9-inch, M2,
+AgePad 0.1.3 is a developer preview, tested on one iPad (iPad Pro 12.9-inch, M2,
 8 GB). There it reaches the menu in about 30 seconds, plays skirmishes at about
 120 fps, saves and loads, goes online through Steam and plays offline through
 Steam's offline mode. Touch, Apple Pencil, keyboard and trackpad were checked.
