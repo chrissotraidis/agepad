@@ -1,5 +1,13 @@
 # AgePad execution status
 
+## To do: week of 7 December 2026
+
+1. **Double-tap test ([#23](https://github.com/chrissotraidis/agepad/pull/23), Chris).** The build on Chris's iPad has it. In a skirmish, double-tap a villager. If every villager on screen is selected, merge and release. If not, the log shows whether `DE_TOUCH_CLICK_COUNT clicks=2` was sent.
+2. **Sharper picture (Chris decides).** AgePad draws at one pixel per point (`AGEPAD_DEVICE_RENDER_SCALE=1`), half of Retina, to keep the frame rate. [#16](https://github.com/chrissotraidis/agepad/issues/16) asked about it. Full Retina costs speed.
+3. **Restart after locking the iPad ([#16](https://github.com/chrissotraidis/agepad/issues/16)).** Waiting on ashnd007's JetsamEvent or DEOriginalGame report. Three minutes in the background didn't reproduce it here. If it's memory, cut memory use or save when AgePad goes to the background.
+4. **Known limits.** The black screen on quit is still open. Steam Cloud doesn't sync saves made on the iPad, so saves move between Mac and iPad by hand.
+5. **Old draft.** Keep or close [#13](https://github.com/chrissotraidis/agepad/pull/13).
+
 ## Current execution loop
 
 2026-09-25 physical DE main menu: the original game now plays its intro and renders the DE main menu full screen on the iPad Pro with the real Steam profile ([screenshot](images/device-de-main-menu-20260925.jpg)). Fixes and evidence are in [DEVICE-ROUTE-20260924.md](DEVICE-ROUTE-20260924.md). Menu touch, a match, saves and performance are not yet tested on hardware; Steam still runs through the paired-Mac relay.
