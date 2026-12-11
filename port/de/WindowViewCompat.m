@@ -559,7 +559,7 @@ void DEInstallNativeViewCompatibility(void) {
 @property(nonatomic) NSInteger level,collectionBehavior;
 @property(nonatomic) CGSize minSize,maxSize;
 @property(nonatomic) CGRect deFrame;
-@property(nonatomic) BOOL deVisible;
+@property(nonatomic) BOOL deVisible,deClosed;
 @property(nonatomic) CGRect deWindowedFrame;
 @property(nonatomic) BOOL deFullScreenTransition;
 @property(nonatomic) NSInteger windowNumber;
@@ -990,7 +990,7 @@ void DEUpdateVisibleGameWindows(void) {
     // The original renderer may still submit to them until orderOut:/close.
     fprintf(stderr,"DE_WINDOW_ORDER_FRONT existing_hosts=%lu newhost=%p\n",(unsigned long)root.subviews.count,(__bridge void *)self.contentView.deHost);
     self.contentView.deHost.frame=self.deFrame;
-    [root addSubview:self.contentView.deHost];[self.deUIKitWindow makeKeyAndVisible];self.deVisible=YES;
+    [root addSubview:self.contentView.deHost];[self.deUIKitWindow makeKeyAndVisible];self.deVisible=YES;self.deClosed=NO;
     if(getenv("AGEPAD_LAYER_ATTACH_FLUSH")){[root layoutIfNeeded];[CATransaction flush];fprintf(stderr,"DE_WINDOW_SHOW_FLUSH actual transaction submitted\n");}
     if (self.initialFirstResponder) [self makeFirstResponder:self.initialFirstResponder];
     fprintf(stderr,"DE_GAME_WINDOW_VISIBLE size=%gx%g\n",self.deFrame.size.width,self.deFrame.size.height);
@@ -1028,7 +1028,12 @@ void DEUpdateVisibleGameWindows(void) {
 - (void)setFrame:(CGRect)frame display:(BOOL)display { self.deFrame=frame;self.contentView.frame=CGRectMake(0,0,frame.size.width,frame.size.height); }
 - (void)setContentSize:(CGSize)size { CGRect frame=self.deFrame;frame.size=size;[self setFrame:frame display:YES]; }
 - (void)orderOut:(id)sender { fprintf(stderr,"DE_WINDOW_DETACH window=%p host=%p layer=%p\n",(__bridge void *)self,(__bridge void *)self.contentView.deHost,(__bridge void *)self.contentView.layer); [self.contentView.deHost removeFromSuperview];self.deVisible=NO;[self resignKeyWindow];[self resignMainWindow]; }
-- (void)close { [self orderOut:nil]; }
+- (void)close {
+    if (self.deClosed) return;
+    self.deClosed=YES;
+    DEPostWindowTransition(self,@"NSWindowWillCloseNotification",sel_registerName("windowWillClose:"));
+    [self orderOut:nil];
+}
 + (BOOL)resolveInstanceMethod:(SEL)sel {fprintf(stderr,"DE_UNSUPPORTED_SELECTOR -[NSWindow %s]\n",sel_getName(sel));DEUnsupported("NSWindow");}
 @end
 

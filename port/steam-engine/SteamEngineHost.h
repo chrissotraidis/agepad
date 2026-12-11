@@ -17,6 +17,9 @@ void AgePadEngineSetLoginToken(const char *token,const char *accountName);
 int AgePadEngineLogOn(uint64_t steamID);
 int AgePadEngineLogOnOffline(void);
 void AgePadEngineLogOff(void);
+// Cleanly logs off Steam and stops the engine's frame pump before process
+// teardown (bounded wait so exit can never hang). Safe to call repeatedly.
+void AgePadEngineShutdown(void);
 bool AgePadEngineLoggedOn(void);
 bool AgePadEngineConnected(void);
 int AgePadEngineLogonState(void);

@@ -5,7 +5,7 @@
 1. **Double-tap test ([#23](https://github.com/chrissotraidis/agepad/pull/23), Chris).** The build on Chris's iPad has it. In a skirmish, double-tap a villager. If every villager on screen is selected, merge and release. If not, the log shows whether `DE_TOUCH_CLICK_COUNT clicks=2` was sent.
 2. **Sharper picture (Chris decides).** AgePad draws at one pixel per point (`AGEPAD_DEVICE_RENDER_SCALE=1`), half of Retina, to keep the frame rate. [#16](https://github.com/chrissotraidis/agepad/issues/16) asked about it. Full Retina costs speed.
 3. **Restart after locking the iPad ([#16](https://github.com/chrissotraidis/agepad/issues/16)).** Waiting on ashnd007's JetsamEvent or DEOriginalGame report. Three minutes in the background didn't reproduce it here. If it's memory, cut memory use or save when AgePad goes to the background.
-4. **Known limits.** The black screen on quit is still open. Steam Cloud doesn't sync saves made on the iPad, so saves move between Mac and iPad by hand.
+4. **Known limits.** The black screen on quit has a candidate fix on branch `codex/clean-quit-lifecycle` (`NSWindow -close` notifications, `NSApplication` `terminate:`/`stop:`/`replyToApplicationShouldTerminate:`, clean Steam engine logoff and pump shutdown, synchronous `CVDisplayLink` stop, and a bounded exit-timeout guard against deadlocked C++ teardown); needs a physical iPad quit test. Steam Cloud doesn't sync saves made on the iPad, so saves move between Mac and iPad by hand.
 5. **Old draft.** Keep or close [#13](https://github.com/chrissotraidis/agepad/pull/13).
 
 ## Current execution loop

@@ -1,6 +1,7 @@
 #include "SteamEngineHost.h"
 #include <dlfcn.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -10,6 +11,7 @@ static void *Engine,*User;
 static HSteamPipe Pipe;
 static HSteamUser GlobalUser;
 static struct { int logOn,logOff,loggedOn,logonState,connected,steamID,setLoginToken,logOnOffline,subscribed,canOffline; } Method;
+static _Atomic bool EngineStarted,PumpStop,PumpStopped,EngineShuttingDown;
 
 static void *Slot(void *object,int slot) { return (*(void ***)object)[slot]; }
 static const char *TypeName(void *object) {
@@ -47,7 +49,11 @@ static int FindMethod(const char *name,void *image) {
 }
 static void *Pump(void *unused) {
     (void)unused;
-    for (;;) { ((void (*)(void *))Slot(Engine,19))(Engine);usleep(10000); } // RunFrame
+    while (!atomic_load(&PumpStop)) {
+        ((void (*)(void *))Slot(Engine,19))(Engine); // RunFrame
+        usleep(10000);
+    }
+    atomic_store(&PumpStopped,true);
     return NULL;
 }
 bool AgePadEngineStart(void *image,char *error,unsigned long errorSize) {
@@ -69,6 +75,10 @@ bool AgePadEngineStart(void *image,char *error,unsigned long errorSize) {
         *wanted[i].slot=FindMethod(wanted[i].name,(void *)create);
         if (*wanted[i].slot<0) { snprintf(error,errorSize,"IClientUser::%s not found",wanted[i].name);return false; }
     }
+    atomic_store(&PumpStop,false);
+    atomic_store(&PumpStopped,false);
+    atomic_store(&EngineShuttingDown,false);
+    atomic_store(&EngineStarted,true);
     pthread_t thread;pthread_create(&thread,NULL,Pump,NULL);pthread_detach(thread);
     return true;
 }
@@ -78,6 +88,18 @@ void AgePadEngineSetLoginToken(const char *token,const char *account) {
 int AgePadEngineLogOn(uint64_t steamID) { return ((int (*)(void *,uint64_t))Slot(User,Method.logOn))(User,steamID); }
 int AgePadEngineLogOnOffline(void) { return ((int (*)(void *,bool))Slot(User,Method.logOnOffline))(User,true); }
 void AgePadEngineLogOff(void) { ((void (*)(void *))Slot(User,Method.logOff))(User); }
+void AgePadEngineShutdown(void) {
+    if (!atomic_load(&EngineStarted)) return;
+    if (atomic_exchange(&EngineShuttingDown,true)) return;
+    if (User && Method.logOff>=0) AgePadEngineLogOff();
+    // Give the frame pump a brief window to flush the logoff, then stop it
+    // before C++ static destructors tear down steamclient.dylib.
+    usleep(50000);
+    atomic_store(&PumpStop,true);
+    for (int i=0;i<50 && !atomic_load(&PumpStopped);i++) usleep(10000);
+    fprintf(stderr,"AGEPAD_ENGINE_SHUTDOWN pump_stopped=%d\n",atomic_load(&PumpStopped));
+    fflush(stderr);
+}
 bool AgePadEngineLoggedOn(void) { return User && ((bool (*)(void *))Slot(User,Method.loggedOn))(User); }
 bool AgePadEngineConnected(void) { return User && ((bool (*)(void *))Slot(User,Method.connected))(User); }
 int AgePadEngineLogonState(void) { return User?((int (*)(void *))Slot(User,Method.logonState))(User):-1; }

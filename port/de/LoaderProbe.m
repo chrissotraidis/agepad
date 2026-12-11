@@ -350,19 +350,54 @@ static void DELogMemoryByTag(unsigned seconds) {
             (unsigned long long)(vm.ledger_tag_media_footprint>>20));
 }
 static void DEDumpAllThreads(void);
-// The Steam fatal-assert path leaves through exit(); record every other
-// thread and the exiting thread's own frame chain at that moment.
-static void DEDumpThreadsAtExit(void) {
-    DEWatchdogLog("DE_EXIT_DUMP begin\n");
-    uintptr_t fp=(uintptr_t)__builtin_frame_address(0);
-    for (unsigned i=0;fp && i<40;i++) {
-        uintptr_t frame[2];vm_size_t copied=0;
-        if (vm_read_overwrite(mach_task_self(),fp,sizeof(frame),(vm_address_t)frame,&copied)!=KERN_SUCCESS ||
-            copied!=sizeof(frame) || frame[0]<=fp) break;
-        DELogAddress(i,frame[1]&0x0000000fffffffffULL);fp=frame[0];
-    }
+static _Atomic bool DEProcessExiting;
+static unsigned DEExitTimeoutSeconds(void) {
+    const char *text=getenv("AGEPAD_EXIT_TIMEOUT_SECONDS");
+    if (!text || !*text) return 3;
+    char *end=NULL;long seconds=strtol(text,&end,10);
+    if (!end || *end || seconds<1) return 1;
+    return seconds>30?30:(unsigned)seconds;
+}
+static void *DEExitTimeoutLoop(void *unused) {
+    (void)unused;
+    pthread_setname_np("AgePadExitTimeout");
+    unsigned timeout=DEExitTimeoutSeconds();
+    sleep(timeout);
+    // If C++ static destructors (__cxa_finalize) in the game or in-process
+    // Steam/IPC libraries deadlock after exit(), record the stuck threads and
+    // finish process termination instead of hanging on a black screen.
+    DEWatchdogLog("DE_EXIT_TIMEOUT seconds=%u forcing=_exit\n",timeout);
     DEDumpAllThreads();
-    DEWatchdogLog("DE_EXIT_DUMP end\n");
+    fflush(NULL);
+    _exit(0);
+    return NULL;
+}
+static void DECleanExitHandler(void) {
+    if (atomic_exchange(&DEProcessExiting,true)) return;
+    pthread_t guard;
+    if (pthread_create(&guard,NULL,DEExitTimeoutLoop,NULL)==0) pthread_detach(guard);
+    void (*shutdownEngine)(void)=dlsym(RTLD_DEFAULT,"AgePadEngineShutdown");
+    if (shutdownEngine) shutdownEngine();
+    if (getenv("AGEPAD_DEVICE_MAIN_WATCHDOG")) {
+        DEWatchdogLog("DE_EXIT_DUMP begin\n");
+        uintptr_t fp=(uintptr_t)__builtin_frame_address(0);
+        for (unsigned i=0;fp && i<40;i++) {
+            uintptr_t frame[2];vm_size_t copied=0;
+            if (vm_read_overwrite(mach_task_self(),fp,sizeof(frame),(vm_address_t)frame,&copied)!=KERN_SUCCESS ||
+                copied!=sizeof(frame) || frame[0]<=fp) break;
+            DELogAddress(i,frame[1]&0x0000000fffffffffULL);fp=frame[0];
+        }
+        DEDumpAllThreads();
+        DEWatchdogLog("DE_EXIT_DUMP end\n");
+    }
+    fflush(NULL);
+}
+__attribute__((visibility("default"))) void DEBeginCleanProcessExit(void) {
+    DECleanExitHandler();
+}
+static void DEInstallCleanExitHandler(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once,^{ atexit(DECleanExitHandler); });
 }
 // Opt-in fault logger kept in front of later-installed handlers (the game's
 // crash reporter). Async-signal-safe: fixed formatting and write(2) only. It
@@ -440,7 +475,7 @@ static void DEStartMainWatchdog(void) {
     CFRunLoopAddTimer(CFRunLoopGetMain(),timer,kCFRunLoopCommonModes);
     // A dedicated thread: shared dispatch pools can be exhausted by the game.
     pthread_t watchdog;
-    atexit(DEDumpThreadsAtExit);
+    DEInstallCleanExitHandler();
     pthread_create(&watchdog,NULL,DEMainWatchdogLoop,NULL);
     pthread_detach(watchdog);
     DEWatchdogLog("DE_MAIN_WATCHDOG installed\n");
@@ -469,15 +504,18 @@ static void *DEMainWatchdogLoop(void *unused) {
         }
         DEInstallLeakSampler();
         DEInstallFrameCounter();
-        for (unsigned early=1;early<=12;early++) {
+        for (unsigned early=1;early<=12 && !atomic_load(&DEProcessExiting);early++) {
             DEEnsureFaultLogger();
             usleep(100000);
+            if (atomic_load(&DEProcessExiting)) break;
             DEEnsureFaultLogger();
             usleep(400000);
+            if (atomic_load(&DEProcessExiting)) break;
             DEWatchdogLog("DE_WATCHDOG_EARLY half_seconds=%u main_heartbeat=%llu\n",early,(unsigned long long)DEMainHeartbeat);
         }
-        for (unsigned tick=1;;tick++) {
+        for (unsigned tick=1;!atomic_load(&DEProcessExiting);tick++) {
             sleep(2);
+            if (atomic_load(&DEProcessExiting)) break;
             if (DEOriginalNextDrawable) {
                 static unsigned long long lastFrames;static uint64_t lastTime;
                 uint64_t now=clock_gettime_nsec_np(CLOCK_MONOTONIC);unsigned long long frames=DEFrameCount;
@@ -734,6 +772,10 @@ static NSString *DEDeviceLinkFeralDataFolder(NSString *imported) {
     fprintf(stderr, "AGEPAD_OPEN_URL scheme=%s\n", url.scheme.UTF8String ?: "(none)");
     return [url.scheme isEqualToString:@"padmint-agepad"];
 }
+- (void)applicationWillTerminate:(UIApplication *)application {
+    (void)application;
+    DEBeginCleanProcessExit();
+}
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     UIViewController *vc = [DEProbeViewController new];
@@ -964,6 +1006,7 @@ static NSString *DEDeviceLinkFeralDataFolder(NSString *imported) {
         BOOL (^startGame)(void) = ^BOOL {
             DEApplyDefaultUIScale();
             NSString *gameData=DEDeviceLinkFeralDataFolder(data);
+            DEInstallCleanExitHandler();
             DEStartMainWatchdog();
             // The game spells its data root through the Feral link with the
             // real /private prefix; the case resolver matches that raw prefix.

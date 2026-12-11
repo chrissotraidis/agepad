@@ -52,14 +52,35 @@ extern void DEUpdateVisibleGameWindows(void);
 @property(nonatomic,strong) DEEventQueue *eventQueue;
 @property(nonatomic,strong) id deMainMenu;
 @property(nonatomic) NSUInteger dePresentationOptions;
+@property(nonatomic) BOOL deTerminating;
 + (instancetype)sharedApplication;
 - (BOOL)isActive;
 - (BOOL)isHidden;
+- (void)stop:(id)sender;
+- (void)terminate:(id)sender;
+- (void)replyToApplicationShouldTerminate:(BOOL)shouldTerminate;
 - (id)dockTile;
 @end
 
 NSApplication *NSApp;
 static atomic_bool DEApplicationLoopRunning;
+
+// Optional delegate lookup that walks real method lists without invoking
+// respondsToSelector:, which can otherwise trap on a diagnostic resolver.
+static IMP DEFindOptionalMethod(id object,SEL selector) {
+    if (!object || !selector) return NULL;
+    for (Class cls=object_getClass(object); cls; cls=class_getSuperclass(cls)) {
+        unsigned count=0;
+        Method *methods=class_copyMethodList(cls,&count);
+        IMP found=NULL;
+        for (unsigned i=0;i<count;i++) {
+            if (sel_isEqual(method_getName(methods[i]),selector)) { found=method_getImplementation(methods[i]); break; }
+        }
+        free(methods);
+        if (found) return found;
+    }
+    return NULL;
+}
 
 @protocol DEOriginalLaunchDelegate
 - (void)applicationDidFinishLaunching:(NSNotification *)notification;
@@ -78,7 +99,8 @@ static atomic_bool DEApplicationLoopRunning;
         __weak NSApplication *weakSelf=self;
         NSArray *transitions=@[
             @[UIApplicationDidBecomeActiveNotification,@"NSApplicationDidBecomeActiveNotification",@"applicationDidBecomeActive:"],
-            @[UIApplicationWillResignActiveNotification,@"NSApplicationWillResignActiveNotification",@"applicationDidResignActive:"]];
+            @[UIApplicationWillResignActiveNotification,@"NSApplicationWillResignActiveNotification",@"applicationDidResignActive:"],
+            @[UIApplicationWillTerminateNotification,@"NSApplicationWillTerminateNotification",@"applicationWillTerminate:"]];
         for (NSArray *transition in transitions) {
             id token=[NSNotificationCenter.defaultCenter addObserverForName:transition[0] object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
                 NSApplication *application=weakSelf;
@@ -87,8 +109,9 @@ static atomic_bool DEApplicationLoopRunning;
                 [NSNotificationCenter.defaultCenter postNotification:mapped];
                 SEL selector=NSSelectorFromString(transition[2]);
                 id delegate=application.delegate;
-                if ([delegate respondsToSelector:selector]) {
-                    void (*call)(id,SEL,id)=(void *)[delegate methodForSelector:selector];
+                IMP implementation=DEFindOptionalMethod(delegate,selector);
+                if (implementation) {
+                    void (*call)(id,SEL,id)=(void *)implementation;
                     call(delegate,selector,mapped);
                 }
             }];
@@ -100,6 +123,57 @@ static atomic_bool DEApplicationLoopRunning;
 - (BOOL)isActive { return UIApplication.sharedApplication.applicationState==UIApplicationStateActive; }
 - (BOOL)isHidden { return UIApplication.sharedApplication.applicationState==UIApplicationStateBackground; }
 - (BOOL)isRunning { return atomic_load(&DEApplicationLoopRunning); }
+- (void)stop:(id)sender {
+    (void)sender;
+    atomic_store(&DEApplicationLoopRunning,false);
+    fprintf(stderr,"DE_APPLICATION_STOP\n"); fflush(stderr);
+    CFRunLoopWakeUp(CFRunLoopGetMain());
+}
+- (void)deFinishTermination {
+    if (self.deTerminating) return;
+    self.deTerminating=YES;
+    atomic_store(&DEApplicationLoopRunning,false);
+    NSNotification *note=[NSNotification notificationWithName:@"NSApplicationWillTerminateNotification" object:self];
+    [NSNotificationCenter.defaultCenter postNotification:note];
+    SEL selector=sel_registerName("applicationWillTerminate:");
+    IMP implementation=DEFindOptionalMethod(self.delegate,selector);
+    if (implementation) {
+        void (*call)(id,SEL,id)=(void *)implementation;
+        call(self.delegate,selector,note);
+    }
+    fprintf(stderr,"DE_APPLICATION_TERMINATE\n"); fflush(stderr);
+    void (*beginExit)(void)=dlsym(RTLD_DEFAULT,"DEBeginCleanProcessExit");
+    if (beginExit) beginExit();
+    else {
+        void (*shutdownEngine)(void)=dlsym(RTLD_DEFAULT,"AgePadEngineShutdown");
+        if (shutdownEngine) shutdownEngine();
+    }
+    fflush(NULL);
+    exit(0);
+}
+- (void)terminate:(id)sender {
+    (void)sender;
+    SEL selector=sel_registerName("applicationShouldTerminate:");
+    IMP implementation=DEFindOptionalMethod(self.delegate,selector);
+    NSUInteger reply=1; // NSTerminateNow
+    if (implementation) {
+        NSUInteger (*call)(id,SEL,id)=(void *)implementation;
+        reply=call(self.delegate,selector,self);
+    }
+    if (reply==0) { // NSTerminateCancel
+        fprintf(stderr,"DE_APPLICATION_TERMINATE cancelled=1\n"); fflush(stderr);
+        return;
+    }
+    if (reply==2) { // NSTerminateLater
+        fprintf(stderr,"DE_APPLICATION_TERMINATE deferred=1\n"); fflush(stderr);
+        return;
+    }
+    [self deFinishTermination];
+}
+- (void)replyToApplicationShouldTerminate:(BOOL)shouldTerminate {
+    fprintf(stderr,"DE_APPLICATION_TERMINATE_REPLY allow=%d\n",shouldTerminate); fflush(stderr);
+    if (shouldTerminate) [self deFinishTermination];
+}
 - (void)activateIgnoringOtherApps:(BOOL)ignore {
     if (UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)
         DEUnsupported("application activation requires active UIKit scene");
@@ -226,6 +300,7 @@ static NSApplication *DECreateOriginalApplication(void) {
 }
 
 void DEInvokeOriginalLaunchAfterUIKitReady(void) {
+    atomic_store(&DEApplicationLoopRunning,true);
     if (DEInstallNativeViewCompatibility) DEInstallNativeViewCompatibility();
     DEInstallTouchPointer();
     NSApplication *application=DECreateOriginalApplication();
@@ -236,20 +311,7 @@ void DEInvokeOriginalLaunchAfterUIKitReady(void) {
     if (launchNotifications) {
         NSNotification *will=[NSNotification notificationWithName:@"NSApplicationWillFinishLaunchingNotification" object:application];
         SEL selector=NSSelectorFromString(@"applicationWillFinishLaunching:");
-        // Optional delegate lookup must not invoke our diagnostic resolver:
-        // respondsToSelector: can otherwise trap on an absent optional method.
-        IMP implementation=NULL;
-        for (Class cls=object_getClass(application.delegate); cls && !implementation; cls=class_getSuperclass(cls)) {
-            unsigned count=0;
-            Method *methods=class_copyMethodList(cls,&count);
-            for (unsigned i=0; i<count; ++i) {
-                if (sel_isEqual(method_getName(methods[i]),selector)) {
-                    implementation=method_getImplementation(methods[i]);
-                    break;
-                }
-            }
-            free(methods);
-        }
+        IMP implementation=DEFindOptionalMethod(application.delegate,selector);
         if (implementation) {
             void (*call)(id,SEL,id)=(void *)implementation;
             call(application.delegate,selector,will);

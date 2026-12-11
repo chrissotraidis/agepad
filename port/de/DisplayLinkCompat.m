@@ -19,7 +19,13 @@ typedef CVReturn (*DECVDisplayLinkOutputCallback)(DECVDisplayLinkRef,
 
 @implementation DECVDisplayLink
 - (void)tick:(CADisplayLink *)timer {
-    if (!self.callback) return;
+    DECVDisplayLinkOutputCallback callback=NULL;
+    void *context=NULL;
+    @synchronized(self) {
+        callback=self.callback;
+        context=self.context;
+    }
+    if (!callback) return;
     CVTimeStamp now={0}, output={0};
     now.hostTime=mach_absolute_time();
     now.flags=kCVTimeStampHostTimeValid;
@@ -29,7 +35,7 @@ typedef CVReturn (*DECVDisplayLinkOutputCallback)(DECVDisplayLinkRef,
     output.hostTime += (uint64_t)((timer.targetTimestamp-timer.timestamp)*1e9*
                                   scale.denom/scale.numer);
     CVOptionFlags flags=0;
-    self.callback((__bridge void *)self,&now,&output,0,&flags,self.context);
+    callback((__bridge void *)self,&now,&output,0,&flags,context);
 }
 @end
 
@@ -53,7 +59,7 @@ CVReturn DECVDisplayLinkSetOutputCallback(DECVDisplayLinkRef link,
     DECVDisplayLinkOutputCallback callback, void *context) {
     if (!link) return kCVReturnInvalidArgument;
     DECVDisplayLink *owner=(__bridge DECVDisplayLink *)link;
-    owner.callback=callback;owner.context=context;
+    @synchronized(owner) { owner.callback=callback; owner.context=context; }
     return kCVReturnSuccess;
 }
 CVReturn DECVDisplayLinkStart(DECVDisplayLinkRef link) __asm__("_CVDisplayLinkStart");
@@ -72,6 +78,9 @@ CVReturn DECVDisplayLinkStop(DECVDisplayLinkRef link) __asm__("_CVDisplayLinkSto
 CVReturn DECVDisplayLinkStop(DECVDisplayLinkRef link) {
     if (!link) return kCVReturnInvalidArgument;
     DECVDisplayLink *owner=(__bridge DECVDisplayLink *)link;
+    // Clear the callback synchronously so a background teardown cannot race
+    // with a queued main-thread CADisplayLink tick after stop/release returns.
+    @synchronized(owner) { owner.callback=NULL; owner.context=NULL; }
     dispatch_block_t stop=^{[owner.timer invalidate];owner.timer=nil;};
     if (NSThread.isMainThread) stop(); else dispatch_async(dispatch_get_main_queue(),stop);
     return kCVReturnSuccess;
