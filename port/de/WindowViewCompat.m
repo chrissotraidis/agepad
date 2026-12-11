@@ -40,6 +40,11 @@ extern id DEUIKitScreenObject(UIScreen *screen);
 @property(nonatomic) BOOL pencilPending,pendingIsPencil,pencilDragging,forceSecondary,overrideActive;
 @property(nonatomic) CGPoint pencilStart,overridePoint;
 @property(nonatomic) NSTimeInterval pencilStartTime,lastDragSent;
+// The last left click sendPendingClick made, so a second one on the same spot
+// within the double-click interval reaches the game as a double-click.
+@property(nonatomic) NSTimeInterval lastClickTime;
+@property(nonatomic) CGPoint lastClickPoint;
+@property(nonatomic) NSInteger lastClickCount;
 @property(nonatomic,strong) NSTimer *zoomTimer;
 @property(nonatomic,weak) UIGestureRecognizer *orderTap,*zoomPinch,*mapPan;
 // Two-finger tap (right click), recognised here rather than by a UIKit tap
@@ -337,18 +342,27 @@ static void DELogSynthesizedMouse(NSUInteger phase, id<DEGameMouseEvent> event, 
  [self sendGameMouse:5 touch:self.gameTouch cancelled:NO];[self sendGameMouse:1 touch:self.gameTouch cancelled:NO];
  self.overrideActive=NO;
 }
-// A complete single click at the original contact point with a real ~60 ms
-// press. A same-instant down/up pair (or tapCount>1 double-clicks from quick
-// repeated taps) was not handled as a plain click by the engine.
+// A complete click at the original contact point with a real ~60 ms press. A
+// same-instant down/up pair was not handled as a plain click by the engine, and
+// UIKit's tapCount counts quick taps anywhere on the screen. A left click counts
+// as a double-click only when it lands within 8 points of the previous one and
+// within the double-click interval, as on a Mac (agepad#16).
 - (void)sendPendingClick:(BOOL)secondary {
  UITouch *touch=self.gameTouch;CGPoint point=self.pencilStart;
  extern void DEUIKitPinPointer(CGPoint windowPoint,NSTimeInterval seconds);
  DEUIKitPinPointer(point,0.25);
- self.gameClickCount=1;self.overrideActive=YES;self.overridePoint=point;self.forceSecondary=secondary;
+ NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
+ NSTimeInterval interval=((NSTimeInterval(*)(id,SEL))objc_msgSend)(NSClassFromString(@"NSEvent"),sel_registerName("doubleClickInterval"));
+ BOOL repeat=!secondary && self.lastClickCount>0 && now-self.lastClickTime<=interval &&
+     hypot(point.x-self.lastClickPoint.x,point.y-self.lastClickPoint.y)<8;
+ NSInteger clicks=repeat?self.lastClickCount+1:1;
+ self.lastClickCount=secondary?0:clicks;self.lastClickTime=now;self.lastClickPoint=point;
+ if(clicks>1)fprintf(stderr,"DE_TOUCH_CLICK_COUNT clicks=%ld\n",(long)clicks);
+ self.gameClickCount=clicks;self.overrideActive=YES;self.overridePoint=point;self.forceSecondary=secondary;
  [self sendGameMouse:5 touch:touch cancelled:NO];[self sendGameMouse:1 touch:touch cancelled:NO];
  self.overrideActive=NO;self.forceSecondary=NO;
  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,60*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
-     self.gameClickCount=1;self.overrideActive=YES;self.overridePoint=point;self.forceSecondary=secondary;
+     self.gameClickCount=clicks;self.overrideActive=YES;self.overridePoint=point;self.forceSecondary=secondary;
      [self sendGameMouse:2 touch:touch cancelled:NO];
      self.overrideActive=NO;self.forceSecondary=NO;
  });
