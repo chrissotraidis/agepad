@@ -392,6 +392,9 @@ static void DECleanExitHandler(void) {
     }
     fflush(NULL);
 }
+__attribute__((visibility("default"))) void DEBeginCleanProcessExit(void) {
+    DECleanExitHandler();
+}
 static void DEInstallCleanExitHandler(void) {
     static dispatch_once_t once;
     dispatch_once(&once,^{ atexit(DECleanExitHandler); });
@@ -771,9 +774,7 @@ static NSString *DEDeviceLinkFeralDataFolder(NSString *imported) {
 }
 - (void)applicationWillTerminate:(UIApplication *)application {
     (void)application;
-    void (*shutdownEngine)(void) = dlsym(RTLD_DEFAULT, "AgePadEngineShutdown");
-    if (shutdownEngine) shutdownEngine();
-    fflush(NULL);
+    DEBeginCleanProcessExit();
 }
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];

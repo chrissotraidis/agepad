@@ -142,8 +142,12 @@ static IMP DEFindOptionalMethod(id object,SEL selector) {
         call(self.delegate,selector,note);
     }
     fprintf(stderr,"DE_APPLICATION_TERMINATE\n"); fflush(stderr);
-    void (*shutdownEngine)(void)=dlsym(RTLD_DEFAULT,"AgePadEngineShutdown");
-    if (shutdownEngine) shutdownEngine();
+    void (*beginExit)(void)=dlsym(RTLD_DEFAULT,"DEBeginCleanProcessExit");
+    if (beginExit) beginExit();
+    else {
+        void (*shutdownEngine)(void)=dlsym(RTLD_DEFAULT,"AgePadEngineShutdown");
+        if (shutdownEngine) shutdownEngine();
+    }
     fflush(NULL);
     exit(0);
 }
